@@ -23,7 +23,7 @@
   .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
   .legend span { display:inline-block; padding:1px 8px; border-radius:4px; margin-right:6px; font-size:12px; border:1px solid var(--bd); }
   .wrap { overflow:auto; background:#fff; border:1px solid var(--bd); border-radius:8px; max-height:70vh; }
-  table { border-collapse:collapse; min-width:2300px; width:100%; }
+  table { border-collapse:collapse; min-width:2200px; width:100%; }
   th, td { border-bottom:1px solid var(--bd); border-right:1px solid #eaeef2; padding:4px; vertical-align:top; }
   th { position:sticky; top:0; background:#f0f3f6; font-size:12px; text-align:left; z-index:1; }
   td input, td select, td textarea { width:100%; font:inherit; font-size:13px; border:1px solid transparent; background:transparent; padding:3px; border-radius:4px; }
@@ -122,22 +122,24 @@ const CDN = {
   tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js',
   sdk: 'https://esm.sh/@anthropic-ai/sdk'
 };
-// Cột Excel C..O
+// Các cột cần điền: [khóa, nhãn, kiểu, tiêu đề cột trong Excel (đã chuẩn hóa)]
+// Cột trong file Excel được dò theo tiêu đề ở dòng tiêu đề, nên thêm/bớt/đổi thứ tự cột trong mẫu vẫn ghi đúng.
 const FIELDS = [
-  ['C','loai','Loại văn bản','select'],
-  ['D','so','Số văn bản','text'],
-  ['E','ngayKy','Ngày ký','date'],
-  ['F','hinhThuc','Hình thức thông qua','select'],
-  ['G','ngayTQ','Ngày thông qua (trống = ngày ký)','date'],
-  ['H','trichYeu','Trích yếu','area'],
-  ['I','noiDung','Nội dung chính','area'],
-  ['J','linhVuc','Lĩnh vực','select'],
-  ['K','lienQuan','Văn bản liên quan','area'],
-  ['L','cbtt','Phải CBTT?','select'],
-  ['M','ngayCbtt','Ngày CBTT','date'],
-  ['N','tinhTrang','Tình trạng','select'],
-  ['O','ghiChu','Ghi chú','area']
+  ['loai','Loại văn bản','select','loại văn bản'],
+  ['so','Số văn bản','text','số văn bản'],
+  ['ngayKy','Ngày ký','date','ngày ký'],
+  ['hinhThuc','Hình thức thông qua','select','hình thức thông qua'],
+  ['ngayTQ','Ngày thông qua (trống = ngày ký)','date','ngày thông qua'],
+  ['trichYeu','Trích yếu','area','trích yếu'],
+  ['linhVuc','Lĩnh vực','select','lĩnh vực'],
+  ['lienQuan','Văn bản liên quan','area','văn bản liên quan'],
+  ['cbtt','Phải CBTT?','select','phải cbtt'],
+  ['ngayCbtt','Ngày CBTT','date','ngày cbtt'],
+  ['tinhTrang','Tình trạng','select','tình trạng'],
+  ['ghiChu','Ghi chú','area','ghi chú']
 ];
+const EXTRA_HEADERS = { stt: 'stt', nam: 'năm' };
+const normHeader = s => String(s || '').toLowerCase().replace(/[*?:]/g, '').replace(/\s+/g, ' ').trim();
 const LIST_COL = { loai:'A', hinhThuc:'B', linhVuc:'C', cbtt:'D', tinhTrang:'E' };
 const LISTS = {
   loai: ['Biên bản họp','Nghị quyết','Biên bản kiểm phiếu'],
@@ -346,11 +348,42 @@ function detectHinhThuc(vi) {
   if (/họp trực tuyến|hình thức trực tuyến|hội nghị truyền hình/.test(low)) return 'Họp trực tuyến';
   return '';
 }
+// Làm gọn một câu: bỏ phần tiếng Anh sau dấu "/", bỏ đuôi "như sau:", dấu câu thừa
+function tidy(s) {
+  s = String(s || '').replace(/\s+/g, ' ').trim();
+  const sl = s.split(/\s\/\s/);
+  if (sl.length > 1 && !VI_CHARS.test(sl[sl.length - 1])) s = sl.slice(0, -1).join(' / ');
+  return s.replace(/[,;]?\s*((cụ thể|với nội dung|với các nội dung|chi tiết)\s+)?như sau\s*[:：]?\s*$/i, '').replace(/[\s.:;,：]+$/, '').trim();
+}
+// Câu nêu nội dung ngay sau "Nội dung cuộc họp" / "Mục đích lấy ý kiến"
+function purposeLine(vi) {
+  const lines = vi.split('\n');
+  const i = lines.findIndex(l => /^(Nội dung cuộc họp|Mục đích lấy ý kiến|Nội dung lấy ý kiến|Nội dung xin ý kiến)/i.test(l));
+  if (i < 0) return '';
+  const next = lines.slice(i + 1, i + 7);
+  for (let k = 0; k < next.length; k++) {
+    const l = next[k];
+    // "Vào ngày …, Chủ tịch … lấy ý kiến … về việc / để thông qua / để X" -> lấy phần X (nối dòng sau nếu bị cắt)
+    let m = l.match(/(?:lấy ý kiến|xin ý kiến)[^\n]*?(?:về việc|để thông qua|để xem xét, thông qua|để|với nội dung)\s*(.*)$/i);
+    if (m) {
+      let rest = m[1].replace(/^[\s:：\-–]+/, '').trim();
+      if (rest.length < 15 && next[k + 1] && VI_CHARS.test(next[k + 1])) rest = (rest + ' ' + next[k + 1]).trim();
+      if (rest.length >= 10) return 'Thông qua ' + tidy(rest).replace(/^(thông qua|việc thông qua)\s+/i, '');
+    }
+    m = l.match(/để thông qua\s+(.+)/i);
+    if (m) return 'Thông qua ' + tidy(m[1]);
+    m = l.match(/(?:thống nhất|nhất trí)(?: ý kiến)? về\s+(.+?)(?:\.|$)/i);
+    if (m) return 'Thống nhất ' + tidy(m[1]);
+    if (/(như sau|nội dung sau|sau)\s*[:：]?\s*$/i.test(l) || /[:：]\s*[\d.,]+/.test(l) || l.length < 20 || !VI_CHARS.test(l)) continue;
+    return tidy(l.replace(/^Hội đồng Quản trị\s+/i, ''));
+  }
+  return '';
+}
 function articleHeadings(vi) {
   const out = [];
   const re = /^Điều\s*\d+\s*[.:]?\s*(.+)$/gim; let m;
   while ((m = re.exec(vi))) {
-    const h = m[1].replace(/[:：]\s*$/, '').trim();
+    const h = tidy(m[1]);
     if (/thi hành|hiệu lực|^điều khoản/i.test(h) || h.length < 6) continue;
     out.push(h);
   }
@@ -377,7 +410,6 @@ function extract(fileName, raw) {
   else if (/BIÊN BẢN HỌP/i.test(full)) f.loai = 'Biên bản họp';
   else flags.loai = 'warn';
   f.loai = pickList('loai', f.loai);
-  // Ngày ký
   // Ngày ký: chỉ tìm ở phần đầu (trước tiêu đề BIÊN BẢN / NGHỊ QUYẾT)
   const lines = full.split('\n');
   const tIdx = lines.findIndex(l => /^(BIÊN BẢN|NGHỊ QUYẾT)\b/.test(l));
@@ -388,38 +420,35 @@ function extract(fileName, raw) {
   // Hình thức
   f.hinhThuc = pickList('hinhThuc', detectHinhThuc(vi));
   if (!f.hinhThuc) flags.hinhThuc = 'warn';
-  // Trích yếu & nội dung chính
+  // Trích yếu: chỉ lấy câu tiếng Việt (có dấu) trong nội dung văn bản, không lấy từ tên file
   const isNQ = /Nghị quyết/i.test(f.loai || '');
   const heads = articleHeadings(vi);
+  const decisions = [];
+  const reDec = /^(Thông qua|Phê duyệt|Chấp thuận|Đồng ý|Hội đồng Quản trị (?:đồng ý|thống nhất|nhất trí|thông qua|chấp thuận|quyết định|phê duyệt))[^\n]{10,}/gim;
+  while ((m = reDec.exec(vi))) {
+    const l = tidy(m[0]);
+    if (/ký các Nghị quyết|ký Nghị quyết|ký các Quyết định|Biên bản họp này/i.test(l) || l.length < 20) continue;
+    if (!decisions.some(d => d.slice(0, 40) === l.slice(0, 40))) decisions.push(l);
+  }
   m = vi.match(/\(\s*V\/v\s*[:：]?\s*([^)]+)\)/i) || vi.match(/^V\/v\s*[:：]?\s*(.+)$/im);
-  if (m) f.trichYeu = cap(cut(m[1], 300));
+  if (m) f.trichYeu = cap(cut(tidy(m[1]), 400));
   else {
     flags.trichYeu = 'warn';
     const tq = vi.match(/để thông qua\s+([^\n]+?)(?:\.\s|\.$|\n)/i);
-    if (isNQ && heads.length) f.trichYeu = cut(heads.join('; '), 300);
-    else if (tq) f.trichYeu = cap('Thông qua ' + cut(tq[1], 290));
-    else if (heads.length) f.trichYeu = cut(heads.join('; '), 300);
-    else f.trichYeu = cap(fileName.replace(/\.[^.]+$/, '').replace(/^[\d.\s_-]+/, '').replace(/\b(BBH|NQ|HDQT|HĐQT)\b/gi, '').replace(/^[\s\-–]+|[\s\-–]+$/g, '').replace(/\s*-\s*/g, ' - '));
+    const pl = purposeLine(vi);
+    if (isNQ && heads.length) f.trichYeu = heads.join('; ');
+    else if (tq) f.trichYeu = 'Thông qua ' + tidy(tq[1]);
+    else if (heads.length) f.trichYeu = heads.join('; ');
+    else if (pl) f.trichYeu = pl;
+    else if (decisions.length) f.trichYeu = decisions.slice(0, 3).join('; ');
+    else f.trichYeu = '';
+    f.trichYeu = cap(cut(f.trichYeu, 400));
   }
-  const bullets = [];
-  if (heads.length) heads.forEach(h => bullets.push(cut(h, 220)));
-  else {
-    const re = /^(Thông qua|Phê duyệt|Chấp thuận|Đồng ý|Giao|Hội đồng Quản trị (?:đồng ý|thống nhất|nhất trí|thông qua|chấp thuận|quyết định|phê duyệt))[^\n]{10,}/gim;
-    while ((m = re.exec(vi))) {
-      const l = m[0];
-      if (/ký các Nghị quyết|ký Nghị quyết|Biên bản họp này|như sau\s*:?\s*$/i.test(l) && l.length < 120) continue;
-      if (!bullets.some(b => b.slice(0, 40) === cut(l, 220).slice(0, 40))) bullets.push(cut(l, 220));
-    }
-    flags.noiDung = 'warn';
-  }
-  const vote = vi.match(/tán thành[^:\n]*[:：]\s*(\d+)\s*\/\s*(\d+)/i);
-  const list = bullets.slice(0, vote ? 4 : 5);
-  if (vote) list.push(`Biểu quyết: ${+vote[1]}/${+vote[2]} thành viên tán thành`);
-  f.noiDung = list.map(b => '- ' + b).join('\n');
-  if (!list.length) flags.noiDung = 'warn';
+  // Không có chữ tiếng Việt có dấu (vd OCR lỗi) -> cần kiểm tra
+  if (!VI_CHARS.test(f.trichYeu || '')) flags.trichYeu = 'warn';
   // Lĩnh vực
   const body = vi.split('\n').filter(l => !/^Căn cứ|chịu trách nhiệm thi hành|Ban Tổng Giám Đốc/i.test(l)).join('\n').toLowerCase();
-  const head = ((f.trichYeu || '') + ' ' + (f.noiDung || '')).toLowerCase();
+  const head = [f.trichYeu, ...heads, ...decisions.slice(0, 5)].join(' ').toLowerCase();
   const scores = Object.entries(LV_KEYWORDS).map(([k, words]) => [k, words.reduce((s, w) => s + 3 * head.split(w).length - 3 + body.split(w).length - 1, 0)]).sort((a, b) => b[1] - a[1]);
   if (scores[0][1] > 0) {
     f.linhVuc = pickList('linhVuc', scores[0][0]);
@@ -526,23 +555,39 @@ async function loadExcel(file) {
     }
     for (const [k, col] of Object.entries(LIST_COL)) if (cols[col]) mergeList(k, cols[col]);
   }
-  // Dòng có sẵn
-  const oldRows = []; let lastData = 3; const styles = {};
-  for (const row of doc.getElementsByTagName('row')) {
-    const r = +row.getAttribute('r'); if (r < 4) continue;
-    const v = {};
-    for (const c of row.getElementsByTagName('c')) {
-      const col = c.getAttribute('r').replace(/\d+/g, '');
-      if (r === 4) styles[col] = c.getAttribute('s');
-      v[col] = cellText(c, sst);
+  // Dò dòng tiêu đề (dòng có ô "Số văn bản") và vị trí từng cột
+  const rowEls = [...doc.getElementsByTagName('row')];
+  const rowVals = el => { const v = {}; for (const c of el.getElementsByTagName('c')) v[c.getAttribute('r').replace(/\d+/g, '')] = cellText(c, sst); return v; };
+  let headerRow = 0; const col = {};
+  for (const el of rowEls) {
+    const r = +el.getAttribute('r'); if (r > 15) break;
+    const v = rowVals(el);
+    if (!Object.values(v).some(t => normHeader(t) === 'số văn bản')) continue;
+    headerRow = r;
+    for (const [letter, t] of Object.entries(v)) {
+      const h = normHeader(t);
+      const fld = FIELDS.find(f => f[3] === h); if (fld) col[fld[0]] = letter;
+      for (const [k, name] of Object.entries(EXTRA_HEADERS)) if (h === name) col[k] = letter;
     }
-    if (String(v.D || '').trim()) {
+    break;
+  }
+  if (!headerRow) throw new Error('Không tìm thấy dòng tiêu đề có cột "Số văn bản" trong sheet "So theo doi".');
+  const missing = FIELDS.filter(f => !col[f[0]]).map(f => f[1]);
+  // Dòng có sẵn
+  const oldRows = []; let lastData = headerRow; const styles = {};
+  for (const el of rowEls) {
+    const r = +el.getAttribute('r'); if (r <= headerRow) continue;
+    if (r === headerRow + 1) for (const c of el.getElementsByTagName('c')) styles[c.getAttribute('r').replace(/\d+/g, '')] = c.getAttribute('s');
+    const v = rowVals(el);
+    const so = String(v[col.so] || '').trim();
+    if (so) {
       lastData = r;
-      oldRows.push({ r, so: v.D.trim(), loai: v.C, hinhThuc: v.F, lienQuan: v.K || '', tinhTrang: v.N || '' });
+      oldRows.push({ r, so, hinhThuc: v[col.hinhThuc] || '', lienQuan: v[col.lienQuan] || '', tinhTrang: v[col.tinhTrang] || '' });
     }
   }
-  S.xlsx = { zip, name: file.name, sheetPath, doc, sst, oldRows, nextRow: lastData + 1, styles };
-  $('xlsxInfo').textContent = `Đã đọc "${file.name}": ${oldRows.length} văn bản có sẵn, dòng mới sẽ bắt đầu từ dòng ${lastData + 1}.`;
+  S.xlsx = { zip, name: file.name, sheetPath, doc, sst, oldRows, nextRow: lastData + 1, styles, col, headerRow };
+  $('xlsxInfo').textContent = `Đã đọc "${file.name}": ${oldRows.length} văn bản có sẵn, dòng mới sẽ bắt đầu từ dòng ${lastData + 1}.` +
+    (missing.length ? ` Lưu ý: file không có cột ${missing.join(', ')} – các thông tin này sẽ không được ghi.` : '');
   linkAll(); render();
 }
 function getRowEl(doc, r) {
@@ -591,23 +636,25 @@ async function buildWorkbookBlob() {
   const skip = $('skipDup').checked;
   const rows = S.rows.filter(r => r.f.so || r.f.trichYeu).filter(r => !(skip && r.dup))
     .sort((a, b) => (a.f.ngayKy || '9').localeCompare(b.f.ngayKy || '9') || normSo(a.f.so).localeCompare(normSo(b.f.so)));
+  const C = X.col, first = X.headerRow + 1;
   let r = X.nextRow;
   for (const row of rows) {
     const rowEl = getRowEl(doc, r);
-    const a = getCell(doc, rowEl, 'A', X.styles), b = getCell(doc, rowEl, 'B', X.styles);
-    setFormula(doc, a, `IF(D${r}="","",COUNTA($D$4:D${r}))`);
-    setFormula(doc, b, `IF(G${r}<>"",YEAR(G${r}),IF(E${r}<>"",YEAR(E${r}),""))`);
-    for (const [col, key, , type] of FIELDS) setCell(doc, getCell(doc, rowEl, col, X.styles), (row.f[key] || '').trim(), type === 'date');
+    if (C.stt) setFormula(doc, getCell(doc, rowEl, C.stt, X.styles), `IF(${C.so}${r}="","",COUNTA($${C.so}$${first}:${C.so}${r}))`);
+    if (C.nam && C.ngayKy) setFormula(doc, getCell(doc, rowEl, C.nam, X.styles), C.ngayTQ
+      ? `IF(${C.ngayTQ}${r}<>"",YEAR(${C.ngayTQ}${r}),IF(${C.ngayKy}${r}<>"",YEAR(${C.ngayKy}${r}),""))`
+      : `IF(${C.ngayKy}${r}<>"",YEAR(${C.ngayKy}${r}),"")`);
+    for (const [key, , type] of FIELDS) if (C[key]) setCell(doc, getCell(doc, rowEl, C[key], X.styles), (row.f[key] || '').trim(), type === 'date');
     // Ngày thông qua trống -> lấy bằng Ngày ký (như dòng mẫu G4 = E4) để sheet Thong ke đếm được
-    if (!(row.f.ngayTQ || '').trim() && (row.f.ngayKy || '').trim()) setFormula(doc, getCell(doc, rowEl, 'G', X.styles), `E${r}`);
+    if (C.ngayTQ && C.ngayKy && !(row.f.ngayTQ || '').trim() && (row.f.ngayKy || '').trim()) setFormula(doc, getCell(doc, rowEl, C.ngayTQ, X.styles), `${C.ngayKy}${r}`);
     r++;
   }
   // Cập nhật dòng cũ (văn bản liên quan, tình trạng)
   for (const [rr, u] of Object.entries(S.oldUpdates)) {
     const o = X.oldRows.find(x => x.r === +rr); if (!o) continue;
     const rowEl = getRowEl(doc, +rr);
-    if (u.refs.length) { let s = o.lienQuan; u.refs.forEach(x => (s = addRef(s, x))); if (s !== o.lienQuan) setCell(doc, getCell(doc, rowEl, 'K', X.styles), s, false); }
-    if (u.status && u.status !== o.tinhTrang) setCell(doc, getCell(doc, rowEl, 'N', X.styles), u.status, false);
+    if (u.refs.length && C.lienQuan) { let s = o.lienQuan; u.refs.forEach(x => (s = addRef(s, x))); if (s !== o.lienQuan) setCell(doc, getCell(doc, rowEl, C.lienQuan, X.styles), s, false); }
+    if (u.status && C.tinhTrang && u.status !== o.tinhTrang) setCell(doc, getCell(doc, rowEl, C.tinhTrang, X.styles), u.status, false);
   }
   const zip = X.zip;
   zip.file(X.sheetPath, new XMLSerializer().serializeToString(doc));
@@ -628,18 +675,16 @@ async function aiFill(row) {
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
   const schema = {
     type: 'object', additionalProperties: false,
-    required: ['trich_yeu', 'noi_dung_chinh', 'linh_vuc', 'hinh_thuc_thong_qua'],
+    required: ['trich_yeu', 'linh_vuc', 'hinh_thuc_thong_qua'],
     properties: {
       trich_yeu: { type: 'string' },
-      noi_dung_chinh: { type: 'array', items: { type: 'string' } },
       linh_vuc: { type: 'string', enum: LISTS.linhVuc },
       hinh_thuc_thong_qua: { type: 'string', enum: [...LISTS.hinhThuc, 'Không rõ'] }
     }
   };
   const system = 'Bạn là trợ lý pháp chế, đọc biên bản họp và nghị quyết Hội đồng Quản trị của một công ty cổ phần niêm yết tại Việt Nam để lên sổ theo dõi. ' +
     'Trả lời bằng tiếng Việt, đúng sự thật trong văn bản, không suy đoán.\n' +
-    '- trich_yeu: một câu ngắn (tối đa 30 từ) nêu văn bản về việc gì, bắt đầu bằng động từ như "Thông qua…", "Phê duyệt…".\n' +
-    '- noi_dung_chinh: tối đa 5 gạch đầu dòng, mỗi dòng một vấn đề được thông qua, nêu số liệu quan trọng (số tiền, tỷ lệ, tên công ty, tên người được bổ nhiệm); nếu là biên bản thì dòng cuối nêu kết quả biểu quyết. Không viết dấu gạch đầu dòng ở đầu chuỗi.\n' +
+    '- trich_yeu: viết bằng tiếng Việt có dấu đầy đủ, đúng chính tả (kể cả khi văn bản gốc hoặc tên file không dấu hay bằng tiếng Anh). Một câu, tối đa 40 từ, bắt đầu bằng động từ như "Thông qua…", "Phê duyệt…", "Chấp thuận…"; nếu văn bản thông qua nhiều vấn đề thì nêu gọn các vấn đề chính, ngăn cách bằng dấu chấm phẩy. Giữ nguyên tên riêng, tên công ty, số văn bản như trong văn bản.\n' +
     '- linh_vuc: chọn đúng một lĩnh vực chính.\n' +
     '- hinh_thuc_thong_qua: theo nội dung văn bản; nếu văn bản không thể hiện thì chọn "Không rõ".';
   let resp;
@@ -659,17 +704,16 @@ async function aiFill(row) {
   if (resp.stop_reason === 'refusal') throw new Error('Claude từ chối xử lý văn bản này.');
   const txt = (resp.content.find(b => b.type === 'text') || {}).text || '{}';
   const d = JSON.parse(txt);
-  row.f.trichYeu = d.trich_yeu || row.f.trichYeu;
-  if (Array.isArray(d.noi_dung_chinh) && d.noi_dung_chinh.length) row.f.noiDung = d.noi_dung_chinh.slice(0, 5).map(s => '- ' + s.replace(/^[-•\s]+/, '')).join('\n');
+  row.f.trichYeu = (d.trich_yeu || '').trim() || row.f.trichYeu;
   if (d.linh_vuc) row.f.linhVuc = d.linh_vuc;
-  ['trichYeu', 'noiDung', 'linhVuc'].forEach(k => (row.flags[k] = 'ai'));
+  ['trichYeu', 'linhVuc'].forEach(k => (row.flags[k] = 'ai'));
   if (!row.f.hinhThuc && d.hinh_thuc_thong_qua && d.hinh_thuc_thong_qua !== 'Không rõ') { row.f.hinhThuc = d.hinh_thuc_thong_qua; row.flags.hinhThuc = 'ai'; }
 }
 
 /* ================= GIAO DIỆN ================= */
 function render() {
   $('thead').innerHTML = '<th style="width:30px"><input type="checkbox" id="selAll"></th><th style="min-width:190px">File</th>' +
-    FIELDS.map(([col, , label, type]) => `<th style="min-width:${type === 'area' ? 260 : type === 'date' ? 140 : 160}px">${col}. ${esc(label)}</th>`).join('');
+    FIELDS.map(([key, label, type]) => `<th style="min-width:${key === 'trichYeu' ? 380 : type === 'area' ? 240 : type === 'date' ? 140 : 160}px">${esc(label)}</th>`).join('');
   $('selAll').onchange = e => { S.rows.forEach(r => (r.sel = e.target.checked)); render(); };
   const tb = $('tbody');
   if (!S.rows.length) { tb.innerHTML = '<tr><td class="mut" style="padding:20px" colspan="15">Chưa có văn bản nào.</td></tr>'; updateButtons(); return; }
@@ -677,7 +721,7 @@ function render() {
     const st = row.status === 'reading' ? '<span class="badge">Đang đọc…</span>' :
                row.status === 'ai' ? '<span class="badge">AI đang xử lý…</span>' :
                row.err ? `<span class="badge err" title="${esc(row.err)}">Lỗi: ${esc(cut(row.err, 60))}</span>` : '';
-    const cells = FIELDS.map(([, key, , type]) => {
+    const cells = FIELDS.map(([key, , type]) => {
       const v = row.f[key] || '', cls = row.flags[key] || '';
       const attr = `data-id="${row.id}" data-k="${key}"`;
       let inner;
