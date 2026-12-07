@@ -355,35 +355,11 @@ function tidy(s) {
   if (sl.length > 1 && !VI_CHARS.test(sl[sl.length - 1])) s = sl.slice(0, -1).join(' / ');
   return s.replace(/[,;]?\s*((cụ thể|với nội dung|với các nội dung|chi tiết)\s+)?như sau\s*[:：]?\s*$/i, '').replace(/[\s.:;,：]+$/, '').trim();
 }
-// Câu nêu nội dung ngay sau "Nội dung cuộc họp" / "Mục đích lấy ý kiến"
-function purposeLine(vi) {
-  const lines = vi.split('\n');
-  const i = lines.findIndex(l => /^(Nội dung cuộc họp|Mục đích lấy ý kiến|Nội dung lấy ý kiến|Nội dung xin ý kiến)/i.test(l));
-  if (i < 0) return '';
-  const next = lines.slice(i + 1, i + 7);
-  for (let k = 0; k < next.length; k++) {
-    const l = next[k];
-    // "Vào ngày …, Chủ tịch … lấy ý kiến … về việc / để thông qua / để X" -> lấy phần X (nối dòng sau nếu bị cắt)
-    let m = l.match(/(?:lấy ý kiến|xin ý kiến)[^\n]*?(?:về việc|để thông qua|để xem xét, thông qua|để|với nội dung)\s*(.*)$/i);
-    if (m) {
-      let rest = m[1].replace(/^[\s:：\-–]+/, '').trim();
-      if (rest.length < 15 && next[k + 1] && VI_CHARS.test(next[k + 1])) rest = (rest + ' ' + next[k + 1]).trim();
-      if (rest.length >= 10) return 'Thông qua ' + tidy(rest).replace(/^(thông qua|việc thông qua)\s+/i, '');
-    }
-    m = l.match(/để thông qua\s+(.+)/i);
-    if (m) return 'Thông qua ' + tidy(m[1]);
-    m = l.match(/(?:thống nhất|nhất trí)(?: ý kiến)? về\s+(.+?)(?:\.|$)/i);
-    if (m) return 'Thống nhất ' + tidy(m[1]);
-    if (/(như sau|nội dung sau|sau)\s*[:：]?\s*$/i.test(l) || /[:：]\s*[\d.,]+/.test(l) || l.length < 20 || !VI_CHARS.test(l)) continue;
-    return tidy(l.replace(/^Hội đồng Quản trị\s+/i, ''));
-  }
-  return '';
-}
 function articleHeadings(vi) {
   const out = [];
   const re = /^Điều\s*\d+\s*[.:]?\s*(.+)$/gim; let m;
   while ((m = re.exec(vi))) {
-    const h = tidy(m[1]);
+    const h = m[1].replace(/[:：]\s*$/, '').trim();
     if (/thi hành|hiệu lực|^điều khoản/i.test(h) || h.length < 6) continue;
     out.push(h);
   }
@@ -430,22 +406,17 @@ function extract(fileName, raw) {
     if (/ký các Nghị quyết|ký Nghị quyết|ký các Quyết định|Biên bản họp này/i.test(l) || l.length < 20) continue;
     if (!decisions.some(d => d.slice(0, 40) === l.slice(0, 40))) decisions.push(l);
   }
+  // Trích yếu (cách lấy như bản đầu tiên): V/v -> tiêu đề các Điều (NQ) -> "để thông qua…" -> tiêu đề các Điều -> tên file
   m = vi.match(/\(\s*V\/v\s*[:：]?\s*([^)]+)\)/i) || vi.match(/^V\/v\s*[:：]?\s*(.+)$/im);
-  if (m) f.trichYeu = cap(cut(tidy(m[1]), 400));
+  if (m) f.trichYeu = cap(cut(m[1], 300));
   else {
     flags.trichYeu = 'warn';
     const tq = vi.match(/để thông qua\s+([^\n]+?)(?:\.\s|\.$|\n)/i);
-    const pl = purposeLine(vi);
-    if (isNQ && heads.length) f.trichYeu = heads.join('; ');
-    else if (tq) f.trichYeu = 'Thông qua ' + tidy(tq[1]);
-    else if (heads.length) f.trichYeu = heads.join('; ');
-    else if (pl) f.trichYeu = pl;
-    else if (decisions.length) f.trichYeu = decisions.slice(0, 3).join('; ');
-    else f.trichYeu = '';
-    f.trichYeu = cap(cut(f.trichYeu, 400));
+    if (isNQ && heads.length) f.trichYeu = cut(heads.join('; '), 300);
+    else if (tq) f.trichYeu = cap('Thông qua ' + cut(tq[1], 290));
+    else if (heads.length) f.trichYeu = cut(heads.join('; '), 300);
+    else f.trichYeu = cap(fileName.replace(/\.[^.]+$/, '').replace(/^[\d.\s_-]+/, '').replace(/\b(BBH|NQ|HDQT|HĐQT)\b/gi, '').replace(/^[\s\-–]+|[\s\-–]+$/g, '').replace(/\s*-\s*/g, ' - '));
   }
-  // Không có chữ tiếng Việt có dấu (vd OCR lỗi) -> cần kiểm tra
-  if (!VI_CHARS.test(f.trichYeu || '')) flags.trichYeu = 'warn';
   // Lĩnh vực
   const body = vi.split('\n').filter(l => !/^Căn cứ|chịu trách nhiệm thi hành|Ban Tổng Giám Đốc/i.test(l)).join('\n').toLowerCase();
   const head = [f.trichYeu, ...heads, ...decisions.slice(0, 5)].join(' ').toLowerCase();
