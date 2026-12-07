@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theo dõi BBH &amp; NQ HĐQT</title>
+<style>
+  :root { --bd:#d0d7de; --mut:#57606a; --warn:#fff3bf; --ai:#e3f0ff; --dup:#ffe3e3; --pri:#0b5cad; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI", Arial, sans-serif; color:#1f2328; background:#f6f8fa; }
+  header { background:#fff; border-bottom:1px solid var(--bd); padding:12px 20px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  main { padding:16px 20px; }
+  .steps { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px,1fr)); gap:12px; margin-bottom:12px; }
+  .card { background:#fff; border:1px solid var(--bd); border-radius:8px; padding:12px 14px; }
+  .card h2 { font-size:14px; margin:0 0 8px; }
+  .mut { color:var(--mut); font-size:12px; }
+  .drop { border:2px dashed var(--bd); border-radius:8px; padding:18px; text-align:center; cursor:pointer; color:var(--mut); }
+  .drop.over { border-color:var(--pri); background:#eef5ff; }
+  button { font:inherit; padding:6px 12px; border:1px solid var(--bd); border-radius:6px; background:#fff; cursor:pointer; }
+  button.pri { background:var(--pri); border-color:var(--pri); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .legend span { display:inline-block; padding:1px 8px; border-radius:4px; margin-right:6px; font-size:12px; border:1px solid var(--bd); }
+  .wrap { overflow:auto; background:#fff; border:1px solid var(--bd); border-radius:8px; max-height:70vh; }
+  table { border-collapse:collapse; min-width:2300px; width:100%; }
+  th, td { border-bottom:1px solid var(--bd); border-right:1px solid #eaeef2; padding:4px; vertical-align:top; }
+  th { position:sticky; top:0; background:#f0f3f6; font-size:12px; text-align:left; z-index:1; }
+  td input, td select, td textarea { width:100%; font:inherit; font-size:13px; border:1px solid transparent; background:transparent; padding:3px; border-radius:4px; }
+  td input:focus, td select:focus, td textarea:focus { border-color:var(--pri); background:#fff; outline:none; }
+  td textarea { resize:vertical; min-height:60px; }
+  td.warn { background:var(--warn); }
+  td.ai { background:var(--ai); }
+  tr.dup td:first-child { background:var(--dup); }
+  .badge { display:inline-block; font-size:11px; padding:0 6px; border-radius:10px; background:#eaeef2; margin:2px 0; }
+  .badge.err { background:var(--dup); color:#a40e26; }
+  .badge.dup { background:var(--dup); color:#a40e26; }
+  .fname { font-size:11px; color:var(--mut); word-break:break-all; max-width:180px; }
+  #side { position:fixed; top:0; right:0; width:46vw; height:100vh; background:#fff; border-left:1px solid var(--bd); box-shadow:-4px 0 16px rgba(0,0,0,.08); display:none; flex-direction:column; z-index:5; }
+  #side.open { display:flex; }
+  #side .hd { padding:10px 14px; border-bottom:1px solid var(--bd); display:flex; gap:8px; align-items:center; }
+  #side .hd b { flex:1; font-size:13px; word-break:break-all; }
+  #side pre { flex:1; margin:0; padding:14px; overflow:auto; white-space:pre-wrap; font:13px/1.5 "Segoe UI", Arial, sans-serif; }
+  #side iframe { flex:1; border:0; }
+  #log { font-size:12px; color:var(--mut); margin-top:6px; min-height:18px; }
+  details summary { cursor:pointer; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px; }
+  .row input[type=password], .row select { padding:5px; border:1px solid var(--bd); border-radius:6px; font:inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Theo dõi Biên bản họp &amp; Nghị quyết HĐQT</h1>
+  <span class="mut">Mọi xử lý diễn ra trên máy bạn. Đóng tab là dữ liệu chưa xuất sẽ mất.</span>
+</header>
+<main>
+  <div class="steps">
+    <div class="card">
+      <h2>Bước 1 – File Excel theo dõi hiện tại</h2>
+      <input type="file" id="xlsxInput" accept=".xlsx">
+      <div class="mut" id="xlsxInfo">Chọn file theo dõi (theo mẫu) để app nối thêm dòng mới và kiểm tra trùng.</div>
+    </div>
+    <div class="card">
+      <h2>Bước 2 – Văn bản cần nhập (.docx, .doc, .pdf)</h2>
+      <div class="drop" id="drop">Kéo thả file vào đây hoặc bấm để chọn (chọn được nhiều file)</div>
+      <input type="file" id="docInput" accept=".doc,.docx,.pdf" multiple hidden>
+      <div id="log"></div>
+    </div>
+    <div class="card">
+      <h2>Nhờ AI (tùy chọn)</h2>
+      <details>
+        <summary>Cài đặt Claude API</summary>
+        <div class="row">
+          <input type="password" id="apiKey" placeholder="API key (sk-ant-...)" style="flex:1;min-width:200px">
+          <label><input type="checkbox" id="rememberKey"> Ghi nhớ trên máy này</label>
+        </div>
+        <div class="row">
+          Model:
+          <select id="model">
+            <option value="claude-haiku-5-5">Haiku 5.5 (rẻ, nhanh)</option>
+            <option value="claude-sonnet-5-5">Sonnet 5.5 (chính xác hơn)</option>
+          </select>
+        </div>
+      </details>
+      <div class="mut" style="margin-top:6px">Chỉ những dòng bạn chọn mới được gửi lên Claude API (chỉ phần tiếng Việt của văn bản).</div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button id="btnAI" disabled>Nhờ AI cho dòng đã chọn</button>
+    <button id="btnAdd">Thêm dòng trống</button>
+    <button id="btnDel" disabled>Xóa dòng đã chọn</button>
+    <span style="flex:1"></span>
+    <label><input type="checkbox" id="skipDup" checked> Bỏ qua dòng trùng Số văn bản khi xuất</label>
+    <button class="pri" id="btnExport" disabled>Xuất Excel</button>
+  </div>
+  <div class="legend mut">
+    <span style="background:var(--warn)">Cần kiểm tra</span>
+    <span style="background:var(--ai)">AI vừa điền</span>
+    <span style="background:var(--dup)">Trùng Số văn bản</span>
+  </div>
+  <div class="wrap" style="margin-top:8px">
+    <table>
+      <thead><tr id="thead"></tr></thead>
+      <tbody id="tbody"><tr><td class="mut" style="padding:20px">Chưa có văn bản nào.</td></tr></tbody>
+    </table>
+  </div>
+</main>
+
+<div id="side">
+  <div class="hd"><b id="sideTitle"></b><button id="sideClose">Đóng</button></div>
+  <div id="sideBody" style="flex:1;display:flex;flex-direction:column;min-height:0"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+'use strict';
+/* ================= CẤU HÌNH ================= */
+const CDN = {
+  pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+  pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+  tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js',
+  sdk: 'https://esm.sh/@anthropic-ai/sdk'
+};
+// Cột Excel C..O
+const FIELDS = [
+  ['C','loai','Loại văn bản','select'],
+  ['D','so','Số văn bản','text'],
+  ['E','ngayKy','Ngày ký','date'],
+  ['F','hinhThuc','Hình thức thông qua','select'],
+  ['G','ngayTQ','Ngày thông qua (trống = ngày ký)','date'],
+  ['H','trichYeu','Trích yếu','area'],
+  ['I','noiDung','Nội dung chính','area'],
+  ['J','linhVuc','Lĩnh vực','select'],
+  ['K','lienQuan','Văn bản liên quan','area'],
+  ['L','cbtt','Phải CBTT?','select'],
+  ['M','ngayCbtt','Ngày CBTT','date'],
+  ['N','tinhTrang','Tình trạng','select'],
+  ['O','ghiChu','Ghi chú','area']
+];
+const LIST_COL = { loai:'A', hinhThuc:'B', linhVuc:'C', cbtt:'D', tinhTrang:'E' };
+const LISTS = {
+  loai: ['Biên bản họp','Nghị quyết','Biên bản kiểm phiếu'],
+  hinhThuc: ['Họp trực tiếp','Họp trực tuyến','Lấy ý kiến bằng văn bản','Lấy ý kiến qua email'],
+  linhVuc: ['Quản trị công ty & ĐHĐCĐ','Nhân sự','Tài chính – Kế hoạch','Cổ tức & Vốn','Đầu tư – Tái cấu trúc','Vay – Bảo lãnh','Hợp đồng – GD với người có liên quan','Quy chế nội bộ','Khác'],
+  cbtt: ['Có','Không'],
+  tinhTrang: ['Còn hiệu lực','Đã thực hiện xong','Đã sửa đổi','Hết hiệu lực']
+};
+const LV_KEYWORDS = {
+  'Nhân sự': ['bổ nhiệm','miễn nhiệm','bãi nhiệm','người đại diện','nhân sự','tiền lương','lương thưởng','quỹ lương','khen thưởng','thù lao','kế toán trưởng','từ nhiệm'],
+  'Vay – Bảo lãnh': ['vay vốn','khoản vay','bảo lãnh','tín dụng','hạn mức','ngân hàng','thế chấp','cầm cố'],
+  'Tài chính – Kế hoạch': ['lợi nhuận','kế hoạch kinh doanh','ngân sách','kiểm toán','báo cáo tài chính','doanh thu','điều chuyển lợi nhuận'],
+  'Cổ tức & Vốn': ['cổ tức','vốn điều lệ','phát hành','cổ phiếu','tăng vốn','danh sách cổ đông','ngày đăng ký cuối cùng','cổ phiếu quỹ','phát hành riêng lẻ'],
+  'Đầu tư – Tái cấu trúc': ['giải thể','chuyển nhượng','góp vốn','đầu tư','tái cấu trúc','sáp nhập','hợp nhất','thành lập công ty','mua lại','thoái vốn','công ty con'],
+  'Quản trị công ty & ĐHĐCĐ': ['đại hội đồng cổ đông','đhđcđ','sửa đổi điều lệ','triệu tập','quản trị công ty','tờ trình','thường niên'],
+  'Quy chế nội bộ': ['quy chế','quy định nội bộ','nguyên tắc làm việc','thể thức lấy ý kiến'],
+  'Hợp đồng – GD với người có liên quan': ['người có liên quan','giao dịch với','hợp đồng với']
+};
+const VI_CHARS = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+const EN_WORDS = /\b(the|of|and|to|is|are|with|for|on|by|board|directors|company|resolution|article|pursuant|members?|meeting|minutes|chairman|hereby|shall|approval|approving)\b/i;
+const REF_RE = /(\d{1,4})\s*\/\s*(\d{4})\s*\/\s*(BBH|NQ|BBKP|BB)\s*[-–]\s*H[ĐD]QT/gi;
+
+/* ================= TRẠNG THÁI ================= */
+const S = {
+  rows: [],          // văn bản mới
+  seq: 0,
+  xlsx: null,        // {zip, name, sheetPath, doc, sst, oldRows, nextRow, styles}
+  oldUpdates: {}     // r -> {lienQuan:[...], tinhTrang}
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const log = msg => { $('log').textContent = msg; };
+const pad = n => String(n).padStart(2, '0');
+const normSo = s => String(s || '').toUpperCase().replace(/\s+/g, '').replace(/Đ/g, 'D').replace(/–/g, '-');
+const fmtSo = (n, y, t) => `${pad(+n)}/${y}/${t.toUpperCase()}-HĐQT`;
+const normKey = s => String(s || '').toLowerCase().replace(/[\s–\-&]/g, '');
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    if (document.querySelector(`script[src="${src}"]`)) return res();
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error('Không tải được thư viện: ' + src));
+    document.head.appendChild(s);
+  });
+}
+function mergeList(key, extra) {
+  const cur = LISTS[key];
+  extra.forEach(v => { v = String(v).trim(); if (v && !cur.some(x => normKey(x) === normKey(v))) cur.push(v); });
+}
+function pickList(key, val) {
+  if (!val) return '';
+  const hit = LISTS[key].find(x => normKey(x) === normKey(val));
+  return hit || val;
+}
+
+/* ================= ĐỌC FILE ================= */
+function decodeXml(s) {
+  return s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'")
+          .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h,16)))
+          .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&amp;/g,'&');
+}
+async function readDocx(buf) {
+  const zip = await JSZip.loadAsync(buf);
+  const f = zip.file('word/document.xml');
+  if (!f) throw new Error('File .docx không hợp lệ');
+  let x = await f.async('string');
+  x = x.replace(/<w:instrText[^>]*>[\s\S]*?<\/w:instrText>/g, '')
+       .replace(/<w:delText[^>]*>[\s\S]*?<\/w:delText>/g, '')
+       .replace(/<w:tab\/>/g, ' ').replace(/<w:br[^>]*\/>/g, '\n')
+       .replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '');
+  return decodeXml(x);
+}
+
+// --- Đọc .doc (Word 97-2003): cấu trúc OLE/CFB + bảng piece ---
+function readCFB(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  if (dv.getUint32(0, true) !== 0xE011CFD0) throw new Error('Không phải file .doc hợp lệ');
+  const u16 = o => dv.getUint16(o, true), u32 = o => dv.getUint32(o, true);
+  const secSize = 1 << u16(30), END = 0xFFFFFFFA;
+  const miniCutoff = u32(56);
+  const secOff = s => (s + 1) * secSize;
+  const fatSecs = [];
+  for (let i = 0; i < 109; i++) { const s = u32(76 + i * 4); if (s < END) fatSecs.push(s); }
+  let d = u32(68), guard = 0;
+  while (d < END && guard++ < 10000) {
+    const o = secOff(d);
+    for (let j = 0; j < secSize / 4 - 1; j++) { const s = u32(o + j * 4); if (s < END) fatSecs.push(s); }
+    d = u32(o + secSize - 4);
+  }
+  const fat = [];
+  fatSecs.forEach(s => { const o = secOff(s); for (let j = 0; j < secSize / 4; j++) fat.push(u32(o + j * 4)); });
+  const chain = (start, table) => { const a = []; let s = start, g = 0; while (s < END && g++ < 1e6) { a.push(s); s = table[s]; } return a; };
+  const readBig = (start, size) => {
+    const out = new Uint8Array(size || chain(start, fat).length * secSize); let p = 0;
+    for (const s of chain(start, fat)) { const n = Math.min(secSize, out.length - p); if (n <= 0) break; out.set(u8.subarray(secOff(s), secOff(s) + n), p); p += n; }
+    return out;
+  };
+  const dir = readBig(u32(48));
+  const ddv = new DataView(dir.buffer);
+  const entries = [];
+  for (let o = 0; o + 128 <= dir.length; o += 128) {
+    const len = ddv.getUint16(o + 64, true); if (!len) continue;
+    let name = ''; for (let k = 0; k < len / 2 - 1; k++) name += String.fromCharCode(ddv.getUint16(o + k * 2, true));
+    entries.push({ name, type: dir[o + 66], start: ddv.getUint32(o + 116, true), size: ddv.getUint32(o + 120, true) });
+  }
+  const root = entries.find(e => e.type === 5);
+  const ministream = root ? readBig(root.start, root.size) : new Uint8Array(0);
+  const minifat = [];
+  if (u32(64) > 0) { const mf = readBig(u32(60)); const mdv = new DataView(mf.buffer); for (let o = 0; o + 4 <= mf.length; o += 4) minifat.push(mdv.getUint32(o, true)); }
+  return {
+    get(name) {
+      const e = entries.find(x => x.name === name && x.type === 2); if (!e) return null;
+      if (e.size >= miniCutoff) return readBig(e.start, e.size);
+      const out = new Uint8Array(e.size); let p = 0;
+      for (const s of chain(e.start, minifat)) { const n = Math.min(64, e.size - p); if (n <= 0) break; out.set(ministream.subarray(s * 64, s * 64 + n), p); p += n; }
+      return out;
+    }
+  };
+}
+const CP1252 = {0x80:'€',0x82:'‚',0x83:'ƒ',0x84:'„',0x85:'…',0x86:'†',0x87:'‡',0x88:'ˆ',0x89:'‰',0x8A:'Š',0x8B:'‹',0x8C:'Œ',0x8E:'Ž',0x91:'‘',0x92:'’',0x93:'“',0x94:'”',0x95:'•',0x96:'–',0x97:'—',0x98:'˜',0x99:'™',0x9A:'š',0x9B:'›',0x9C:'œ',0x9E:'ž',0x9F:'Ÿ'};
+function readDoc(buf) {
+  const cfb = readCFB(buf);
+  const wd = cfb.get('WordDocument'); if (!wd) throw new Error('Không tìm thấy nội dung Word');
+  const wdv = new DataView(wd.buffer, wd.byteOffset, wd.byteLength);
+  const flags = wdv.getUint16(0x0A, true);
+  const table = cfb.get((flags & 0x0200) ? '1Table' : '0Table'); if (!table) throw new Error('Thiếu bảng dữ liệu Word');
+  const tdv = new DataView(table.buffer, table.byteOffset, table.byteLength);
+  const fcClx = wdv.getUint32(0x01A2, true), lcbClx = wdv.getUint32(0x01A6, true);
+  let i = fcClx; const endClx = fcClx + lcbClx;
+  while (i < endClx && table[i] === 1) i += 3 + tdv.getUint16(i + 1, true);
+  if (table[i] !== 2) throw new Error('Không đọc được cấu trúc văn bản .doc');
+  const lcb = tdv.getUint32(i + 1, true), plc = i + 5, n = (lcb - 4) / 12;
+  let text = '';
+  for (let k = 0; k < n; k++) {
+    const cp0 = tdv.getUint32(plc + k * 4, true), cp1 = tdv.getUint32(plc + (k + 1) * 4, true);
+    const pcd = plc + (n + 1) * 4 + k * 8;
+    const raw = tdv.getUint32(pcd + 2, true), len = cp1 - cp0;
+    if (raw & 0x40000000) {
+      const off = (raw & 0x3FFFFFFF) / 2;
+      for (let j = 0; j < len; j++) { const b = wd[off + j]; text += CP1252[b] || String.fromCharCode(b); }
+    } else {
+      const off = raw & 0x3FFFFFFF;
+      for (let j = 0; j < len; j++) text += String.fromCharCode(wdv.getUint16(off + j * 2, true));
+    }
+  }
+  // Bỏ mã trường (0x13 ... 0x14 kết quả 0x15)
+  let out = '', depth = 0, skip = [];
+  for (const ch of text) {
+    const c = ch.charCodeAt(0);
+    if (c === 0x13) { skip.push(true); continue; }
+    if (c === 0x14) { if (skip.length) skip[skip.length - 1] = false; continue; }
+    if (c === 0x15) { skip.pop(); continue; }
+    if (skip.length && skip[skip.length - 1]) continue;
+    out += ch;
+  }
+  return out.replace(/[\r\x07\x0B\x0C]/g, '\n').replace(/[\x00-\x08\x0E-\x1F]/g, '');
+}
+
+async function readPdf(buf, onProgress) {
+  await loadScript(CDN.pdf);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = CDN.pdfWorker;
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+  let text = '';
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const tc = await (await pdf.getPage(p)).getTextContent();
+    text += tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join('') + '\n';
+  }
+  if (text.replace(/\s/g, '').length >= 80 * pdf.numPages) return text;
+  // PDF scan -> OCR tiếng Việt
+  await loadScript(CDN.tesseract);
+  const worker = await Tesseract.createWorker('vie');
+  let ocr = '';
+  try {
+    for (let p = 1; p <= pdf.numPages; p++) {
+      onProgress && onProgress(`OCR trang ${p}/${pdf.numPages}`);
+      const page = await pdf.getPage(p);
+      const vp = page.getViewport({ scale: 2 });
+      const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      ocr += (await worker.recognize(cv)).data.text + '\n';
+    }
+  } finally { await worker.terminate(); }
+  return ocr;
+}
+
+function cleanText(t) {
+  return t.split('\n').map(l => l.replace(/[ \t ]+/g, ' ').trim()).filter(l => l && !/^\d{8,}$/.test(l)).join('\n');
+}
+function vietnameseOnly(t) {
+  return t.split('\n').filter(l => VI_CHARS.test(l) || !EN_WORDS.test(l)).filter(l => !/^(Mr|Mrs|Ms)\.?\s/i.test(l)).join('\n');
+}
+
+/* ================= TRÍCH THÔNG TIN ================= */
+function cap(s) { s = String(s || '').trim(); return s ? s[0].toUpperCase() + s.slice(1) : s; }
+function cut(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trim() + '…' : s; }
+
+function detectHinhThuc(vi) {
+  const homNay = vi.match(/Hôm nay[^\n]{0,160}/i);
+  if (homNay) {
+    const around = vi.slice(homNay.index, homNay.index + 600).toLowerCase();
+    return /trực tuyến|online|hội nghị truyền hình|zoom|microsoft teams|video/.test(around) ? 'Họp trực tuyến' : 'Họp trực tiếp';
+  }
+  const low = vi.toLowerCase().replace(/\n/g, ' ');
+  if (/lấy ý kiến[^\n]{0,160}(thư điện tử|email|e-mail)/.test(low)) return 'Lấy ý kiến qua email';
+  if (/lấy ý kiến[^\n]{0,100}bằng văn bản|phiếu lấy ý kiến/.test(low)) return 'Lấy ý kiến bằng văn bản';
+  if (/họp trực tuyến|hình thức trực tuyến|hội nghị truyền hình/.test(low)) return 'Họp trực tuyến';
+  return '';
+}
+function articleHeadings(vi) {
+  const out = [];
+  const re = /^Điều\s*\d+\s*[.:]?\s*(.+)$/gim; let m;
+  while ((m = re.exec(vi))) {
+    const h = m[1].replace(/[:：]\s*$/, '').trim();
+    if (/thi hành|hiệu lực|^điều khoản/i.test(h) || h.length < 6) continue;
+    out.push(h);
+  }
+  return out;
+}
+function extract(fileName, raw) {
+  const full = cleanText(raw);
+  const vi = vietnameseOnly(full);
+  const f = {}, flags = {};
+  // Số văn bản
+  let m = full.match(/Số\s*(?:\/\s*No\.?)?\s*[:：]\s*(\d{1,4})\s*\/\s*(\d{4})\s*\/\s*([A-Za-z]+)\s*[-–]\s*H[ĐD]QT/i);
+  if (m) f.so = fmtSo(m[1], m[2], m[3]);
+  else {
+    const fm = fileName.match(/^(\d{1,3})[.\s_-]+(\d{2,4})\b.*?\b(BBH|BB|NQ)\b/i);
+    if (fm) f.so = fmtSo(fm[1], fm[2].length === 2 ? '20' + fm[2] : fm[2], fm[3] === 'BB' ? 'BBH' : fm[3]);
+    flags.so = 'warn';
+  }
+  // Loại
+  const suf = (f.so || '').split('/')[2] || '';
+  if (/^NQ/i.test(suf)) f.loai = 'Nghị quyết';
+  else if (/^BBKP/i.test(suf) || /BIÊN BẢN KIỂM PHIẾU/i.test(full)) f.loai = 'Biên bản kiểm phiếu';
+  else if (/^BBH/i.test(suf)) f.loai = 'Biên bản họp';
+  else if (/NGHỊ QUYẾT HỘI ĐỒNG/i.test(full)) f.loai = 'Nghị quyết';
+  else if (/BIÊN BẢN HỌP/i.test(full)) f.loai = 'Biên bản họp';
+  else flags.loai = 'warn';
+  f.loai = pickList('loai', f.loai);
+  // Ngày ký
+  // Ngày ký: chỉ tìm ở phần đầu (trước tiêu đề BIÊN BẢN / NGHỊ QUYẾT)
+  const lines = full.split('\n');
+  const tIdx = lines.findIndex(l => /^(BIÊN BẢN|NGHỊ QUYẾT)\b/.test(l));
+  const header = lines.slice(0, tIdx > 0 ? tIdx : 25).join('\n');
+  m = header.match(/ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})/i);
+  if (m) f.ngayKy = `${m[3]}-${pad(m[2])}-${pad(m[1])}`; else flags.ngayKy = 'warn';
+  const draft = /Số\s*(?:\/\s*No\.?)?\s*[:：]\s*[….]+\s*\//i.test(header) || /ngày\s*[….]+\s*tháng/i.test(header);
+  // Hình thức
+  f.hinhThuc = pickList('hinhThuc', detectHinhThuc(vi));
+  if (!f.hinhThuc) flags.hinhThuc = 'warn';
+  // Trích yếu & nội dung chính
+  const isNQ = /Nghị quyết/i.test(f.loai || '');
+  const heads = articleHeadings(vi);
+  m = vi.match(/\(\s*V\/v\s*[:：]?\s*([^)]+)\)/i) || vi.match(/^V\/v\s*[:：]?\s*(.+)$/im);
+  if (m) f.trichYeu = cap(cut(m[1], 300));
+  else {
+    flags.trichYeu = 'warn';
+    const tq = vi.match(/để thông qua\s+([^\n]+?)(?:\.\s|\.$|\n)/i);
+    if (isNQ && heads.length) f.trichYeu = cut(heads.join('; '), 300);
+    else if (tq) f.trichYeu = cap('Thông qua ' + cut(tq[1], 290));
+    else if (heads.length) f.trichYeu = cut(heads.join('; '), 300);
+    else f.trichYeu = cap(fileName.replace(/\.[^.]+$/, '').replace(/^[\d.\s_-]+/, '').replace(/\b(BBH|NQ|HDQT|HĐQT)\b/gi, '').replace(/^[\s\-–]+|[\s\-–]+$/g, '').replace(/\s*-\s*/g, ' - '));
+  }
+  const bullets = [];
+  if (heads.length) heads.forEach(h => bullets.push(cut(h, 220)));
+  else {
+    const re = /^(Thông qua|Phê duyệt|Chấp thuận|Đồng ý|Giao|Hội đồng Quản trị (?:đồng ý|thống nhất|nhất trí|thông qua|chấp thuận|quyết định|phê duyệt))[^\n]{10,}/gim;
+    while ((m = re.exec(vi))) {
+      const l = m[0];
+      if (/ký các Nghị quyết|ký Nghị quyết|Biên bản họp này|như sau\s*:?\s*$/i.test(l) && l.length < 120) continue;
+      if (!bullets.some(b => b.slice(0, 40) === cut(l, 220).slice(0, 40))) bullets.push(cut(l, 220));
+    }
+    flags.noiDung = 'warn';
+  }
+  const vote = vi.match(/tán thành[^:\n]*[:：]\s*(\d+)\s*\/\s*(\d+)/i);
+  const list = bullets.slice(0, vote ? 4 : 5);
+  if (vote) list.push(`Biểu quyết: ${+vote[1]}/${+vote[2]} thành viên tán thành`);
+  f.noiDung = list.map(b => '- ' + b).join('\n');
+  if (!list.length) flags.noiDung = 'warn';
+  // Lĩnh vực
+  const body = vi.split('\n').filter(l => !/^Căn cứ|chịu trách nhiệm thi hành|Ban Tổng Giám Đốc/i.test(l)).join('\n').toLowerCase();
+  const head = ((f.trichYeu || '') + ' ' + (f.noiDung || '')).toLowerCase();
+  const scores = Object.entries(LV_KEYWORDS).map(([k, words]) => [k, words.reduce((s, w) => s + 3 * head.split(w).length - 3 + body.split(w).length - 1, 0)]).sort((a, b) => b[1] - a[1]);
+  if (scores[0][1] > 0) {
+    f.linhVuc = pickList('linhVuc', scores[0][0]);
+    if (scores[1][1] >= scores[0][1] * 0.8) flags.linhVuc = 'warn';
+  } else { f.linhVuc = pickList('linhVuc', 'Khác'); flags.linhVuc = 'warn'; }
+  // Tham chiếu & sửa đổi
+  const own = normSo(f.so);
+  const refs = [];
+  for (const r of full.matchAll(REF_RE)) { const s = fmtSo(r[1], r[2], r[3]); if (normSo(s) !== own && !refs.some(x => normSo(x) === normSo(s))) refs.push(s); }
+  const amends = [];
+  const AM = /(sửa đổi|bổ sung|thay thế|bãi bỏ|hủy bỏ|huỷ bỏ)[^\n.;]{0,100}?(\d{1,4})\s*\/\s*(\d{4})\s*\/\s*(NQ)\s*[-–]\s*H[ĐD]QT/gi;
+  for (const a of vi.matchAll(AM)) {
+    const s = fmtSo(a[2], a[3], a[4]); if (normSo(s) === own) continue;
+    amends.push({ so: s, status: /sửa đổi|bổ sung/i.test(a[1]) ? 'Đã sửa đổi' : 'Hết hiệu lực' });
+  }
+  f.lienQuan = '';
+  f.cbtt = ''; f.ngayTQ = ''; f.ngayCbtt = '';
+  f.ghiChu = draft ? 'File là bản nháp chưa có số/ngày – đối chiếu bản đã ký.' : '';
+  if (draft) flags.ghiChu = 'warn';
+  f.tinhTrang = pickList('tinhTrang', 'Còn hiệu lực');
+  return { f, flags, refs, amends, full, vi };
+}
+
+/* ================= LIÊN KẾT GIỮA CÁC VĂN BẢN ================= */
+function addRef(str, so) {
+  const parts = String(str || '').split(/[;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!parts.some(p => normSo(p) === normSo(so))) parts.push(so);
+  return parts.join('; ');
+}
+function linkAll() {
+  S.oldUpdates = {};
+  const old = S.xlsx ? S.xlsx.oldRows : [];
+  const findNew = so => S.rows.find(r => normSo(r.f.so) === normSo(so));
+  const findOld = so => old.find(o => normSo(o.so) === normSo(so));
+  const upd = r => (S.oldUpdates[r] = S.oldUpdates[r] || { refs: [], status: '' });
+  for (const row of S.rows) {
+    if (!row.refs) continue;
+    for (const so of row.refs) {
+      row.f.lienQuan = addRef(row.f.lienQuan, so);
+      // Văn bản đã có trong file cũ thì cập nhật dòng cũ (bản trùng mới sẽ bị bỏ qua khi xuất)
+      const o = findOld(so);
+      const n = o ? null : findNew(so);
+      if (n && n !== row) n.f.lienQuan = addRef(n.f.lienQuan, row.f.so);
+      if (o && row.f.so) { const u = upd(o.r); if (!u.refs.includes(row.f.so)) u.refs.push(row.f.so); }
+      // NQ: hình thức lấy theo BBH được dẫn chiếu
+      if (/BBH/i.test(so) && !row.f.hinhThuc) {
+        const ht = n ? n.f.hinhThuc : (o ? o.hinhThuc : '');
+        if (ht) { row.f.hinhThuc = ht; delete row.flags.hinhThuc; }
+      }
+    }
+    for (const a of row.amends || []) {
+      const o = findOld(a.so);
+      const n = o ? null : findNew(a.so);
+      if (o) upd(o.r).status = pickList('tinhTrang', a.status);
+      else if (n) { n.f.tinhTrang = pickList('tinhTrang', a.status); n.flags.tinhTrang = 'warn'; }
+    }
+  }
+  // Trùng số
+  const seen = {};
+  for (const row of S.rows) {
+    const k = normSo(row.f.so);
+    row.dup = !!k && (!!seen[k] || old.some(o => normSo(o.so) === k));
+    if (k) seen[k] = (seen[k] || 0) + 1;
+  }
+  for (const row of S.rows) { const k = normSo(row.f.so); if (k && seen[k] > 1) row.dup = true; }
+}
+
+/* ================= EXCEL ================= */
+const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const parseXml = s => new DOMParser().parseFromString(s, 'application/xml');
+const colIdx = c => c.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+async function resolveSheet(zip, name) {
+  const wb = parseXml(await zip.file('xl/workbook.xml').async('string'));
+  const rels = parseXml(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
+  const sheets = [...wb.getElementsByTagName('sheet')];
+  const sh = sheets.find(s => normKey(s.getAttribute('name')) === normKey(name));
+  if (!sh) return null;
+  const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+  const rel = [...rels.getElementsByTagName('Relationship')].find(r => r.getAttribute('Id') === rid);
+  let t = rel.getAttribute('Target'); t = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, '');
+  return t;
+}
+function cellText(c, sst) {
+  const t = c.getAttribute('t');
+  if (t === 'inlineStr') return [...c.getElementsByTagName('t')].map(x => x.textContent).join('');
+  const v = c.getElementsByTagName('v')[0]; if (!v) return '';
+  return t === 's' ? (sst[+v.textContent] || '') : v.textContent;
+}
+async function loadExcel(file) {
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  let sst = [];
+  const sf = zip.file('xl/sharedStrings.xml');
+  if (sf) sst = [...parseXml(await sf.async('string')).getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join(''));
+  const sheetPath = (await resolveSheet(zip, 'So theo doi')) || 'xl/worksheets/sheet1.xml';
+  const doc = parseXml(await zip.file(sheetPath).async('string'));
+  // Danh mục
+  const dmPath = await resolveSheet(zip, 'Danh muc');
+  if (dmPath && zip.file(dmPath)) {
+    const dm = parseXml(await zip.file(dmPath).async('string'));
+    const cols = {};
+    for (const c of dm.getElementsByTagName('c')) {
+      const ref = c.getAttribute('r'); const mm = ref.match(/^([A-Z]+)(\d+)$/);
+      if (+mm[2] >= 2) (cols[mm[1]] = cols[mm[1]] || []).push(cellText(c, sst));
+    }
+    for (const [k, col] of Object.entries(LIST_COL)) if (cols[col]) mergeList(k, cols[col]);
+  }
+  // Dòng có sẵn
+  const oldRows = []; let lastData = 3; const styles = {};
+  for (const row of doc.getElementsByTagName('row')) {
+    const r = +row.getAttribute('r'); if (r < 4) continue;
+    const v = {};
+    for (const c of row.getElementsByTagName('c')) {
+      const col = c.getAttribute('r').replace(/\d+/g, '');
+      if (r === 4) styles[col] = c.getAttribute('s');
+      v[col] = cellText(c, sst);
+    }
+    if (String(v.D || '').trim()) {
+      lastData = r;
+      oldRows.push({ r, so: v.D.trim(), loai: v.C, hinhThuc: v.F, lienQuan: v.K || '', tinhTrang: v.N || '' });
+    }
+  }
+  S.xlsx = { zip, name: file.name, sheetPath, doc, sst, oldRows, nextRow: lastData + 1, styles };
+  $('xlsxInfo').textContent = `Đã đọc "${file.name}": ${oldRows.length} văn bản có sẵn, dòng mới sẽ bắt đầu từ dòng ${lastData + 1}.`;
+  linkAll(); render();
+}
+function getRowEl(doc, r) {
+  const sd = doc.getElementsByTagName('sheetData')[0];
+  let before = null;
+  for (const row of sd.getElementsByTagName('row')) { const n = +row.getAttribute('r'); if (n === r) return row; if (n > r) { before = row; break; } }
+  const row = doc.createElementNS(NS_MAIN, 'row'); row.setAttribute('r', r);
+  sd.insertBefore(row, before);
+  return row;
+}
+function getCell(doc, rowEl, col, styles) {
+  const ref = col + rowEl.getAttribute('r'); let before = null;
+  for (const c of rowEl.getElementsByTagName('c')) {
+    const cc = c.getAttribute('r').replace(/\d+/g, '');
+    if (cc === col) return c;
+    if (colIdx(cc) > colIdx(col)) { before = c; break; }
+  }
+  const c = doc.createElementNS(NS_MAIN, 'c'); c.setAttribute('r', ref);
+  if (styles[col]) c.setAttribute('s', styles[col]);
+  rowEl.insertBefore(c, before);
+  return c;
+}
+function setCell(doc, c, val, isDate) {
+  while (c.firstChild) c.removeChild(c.firstChild);
+  c.removeAttribute('t');
+  if (val === '' || val == null) return;
+  if (isDate) {
+    const [y, m, d] = val.split('-').map(Number);
+    const v = doc.createElementNS(NS_MAIN, 'v'); v.textContent = String((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5);
+    c.appendChild(v); return;
+  }
+  c.setAttribute('t', 'inlineStr');
+  const is = doc.createElementNS(NS_MAIN, 'is'), t = doc.createElementNS(NS_MAIN, 't');
+  t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+  t.textContent = val; is.appendChild(t); c.appendChild(is);
+}
+function setFormula(doc, c, f) {
+  if (c.getElementsByTagName('f').length) return;
+  while (c.firstChild) c.removeChild(c.firstChild);
+  const fe = doc.createElementNS(NS_MAIN, 'f'); fe.textContent = f; c.appendChild(fe);
+}
+async function buildWorkbookBlob() {
+  const X = S.xlsx; if (!X) throw new Error('Chưa chọn file Excel theo dõi (Bước 1).');
+  // Làm việc trên bản sao để có thể xuất nhiều lần
+  const doc = parseXml(new XMLSerializer().serializeToString(X.doc));
+  const skip = $('skipDup').checked;
+  const rows = S.rows.filter(r => r.f.so || r.f.trichYeu).filter(r => !(skip && r.dup))
+    .sort((a, b) => (a.f.ngayKy || '9').localeCompare(b.f.ngayKy || '9') || normSo(a.f.so).localeCompare(normSo(b.f.so)));
+  let r = X.nextRow;
+  for (const row of rows) {
+    const rowEl = getRowEl(doc, r);
+    const a = getCell(doc, rowEl, 'A', X.styles), b = getCell(doc, rowEl, 'B', X.styles);
+    setFormula(doc, a, `IF(D${r}="","",COUNTA($D$4:D${r}))`);
+    setFormula(doc, b, `IF(G${r}<>"",YEAR(G${r}),IF(E${r}<>"",YEAR(E${r}),""))`);
+    for (const [col, key, , type] of FIELDS) setCell(doc, getCell(doc, rowEl, col, X.styles), (row.f[key] || '').trim(), type === 'date');
+    // Ngày thông qua trống -> lấy bằng Ngày ký (như dòng mẫu G4 = E4) để sheet Thong ke đếm được
+    if (!(row.f.ngayTQ || '').trim() && (row.f.ngayKy || '').trim()) setFormula(doc, getCell(doc, rowEl, 'G', X.styles), `E${r}`);
+    r++;
+  }
+  // Cập nhật dòng cũ (văn bản liên quan, tình trạng)
+  for (const [rr, u] of Object.entries(S.oldUpdates)) {
+    const o = X.oldRows.find(x => x.r === +rr); if (!o) continue;
+    const rowEl = getRowEl(doc, +rr);
+    if (u.refs.length) { let s = o.lienQuan; u.refs.forEach(x => (s = addRef(s, x))); if (s !== o.lienQuan) setCell(doc, getCell(doc, rowEl, 'K', X.styles), s, false); }
+    if (u.status && u.status !== o.tinhTrang) setCell(doc, getCell(doc, rowEl, 'N', X.styles), u.status, false);
+  }
+  const zip = X.zip;
+  zip.file(X.sheetPath, new XMLSerializer().serializeToString(doc));
+  let wb = await zip.file('xl/workbook.xml').async('string');
+  wb = /<calcPr[^>]*fullCalcOnLoad/.test(wb) ? wb : wb.replace(/<calcPr/, '<calcPr fullCalcOnLoad="1"');
+  zip.file('xl/workbook.xml', wb);
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return { blob, count: rows.length, skipped: S.rows.length - rows.length, updated: Object.keys(S.oldUpdates).length };
+}
+
+/* ================= NHỜ AI ================= */
+let sdkPromise = null;
+async function aiFill(row) {
+  const key = $('apiKey').value.trim();
+  if (!key) throw new Error('Chưa nhập API key (mục "Nhờ AI").');
+  sdkPromise = sdkPromise || import(CDN.sdk);
+  const { default: Anthropic } = await sdkPromise;
+  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  const schema = {
+    type: 'object', additionalProperties: false,
+    required: ['trich_yeu', 'noi_dung_chinh', 'linh_vuc', 'hinh_thuc_thong_qua'],
+    properties: {
+      trich_yeu: { type: 'string' },
+      noi_dung_chinh: { type: 'array', items: { type: 'string' } },
+      linh_vuc: { type: 'string', enum: LISTS.linhVuc },
+      hinh_thuc_thong_qua: { type: 'string', enum: [...LISTS.hinhThuc, 'Không rõ'] }
+    }
+  };
+  const system = 'Bạn là trợ lý pháp chế, đọc biên bản họp và nghị quyết Hội đồng Quản trị của một công ty cổ phần niêm yết tại Việt Nam để lên sổ theo dõi. ' +
+    'Trả lời bằng tiếng Việt, đúng sự thật trong văn bản, không suy đoán.\n' +
+    '- trich_yeu: một câu ngắn (tối đa 30 từ) nêu văn bản về việc gì, bắt đầu bằng động từ như "Thông qua…", "Phê duyệt…".\n' +
+    '- noi_dung_chinh: tối đa 5 gạch đầu dòng, mỗi dòng một vấn đề được thông qua, nêu số liệu quan trọng (số tiền, tỷ lệ, tên công ty, tên người được bổ nhiệm); nếu là biên bản thì dòng cuối nêu kết quả biểu quyết. Không viết dấu gạch đầu dòng ở đầu chuỗi.\n' +
+    '- linh_vuc: chọn đúng một lĩnh vực chính.\n' +
+    '- hinh_thuc_thong_qua: theo nội dung văn bản; nếu văn bản không thể hiện thì chọn "Không rõ".';
+  let resp;
+  try {
+    resp = await client.messages.create({
+      model: $('model').value, max_tokens: 4000,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+      system,
+      messages: [{ role: 'user', content: `Loại văn bản: ${row.f.loai || 'không rõ'}; Số: ${row.f.so || 'không rõ'}\n<van_ban>\n${row.vi}\n</van_ban>` }]
+    });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error('API key không đúng hoặc đã bị thu hồi.');
+    if (e instanceof Anthropic.RateLimitError) throw new Error('Gửi quá nhiều yêu cầu, vui lòng đợi một lát rồi thử lại.');
+    if (e instanceof Anthropic.APIError) throw new Error(`Lỗi Claude API (${e.status || 'mạng'}): ${e.message}`);
+    throw e;
+  }
+  if (resp.stop_reason === 'refusal') throw new Error('Claude từ chối xử lý văn bản này.');
+  const txt = (resp.content.find(b => b.type === 'text') || {}).text || '{}';
+  const d = JSON.parse(txt);
+  row.f.trichYeu = d.trich_yeu || row.f.trichYeu;
+  if (Array.isArray(d.noi_dung_chinh) && d.noi_dung_chinh.length) row.f.noiDung = d.noi_dung_chinh.slice(0, 5).map(s => '- ' + s.replace(/^[-•\s]+/, '')).join('\n');
+  if (d.linh_vuc) row.f.linhVuc = d.linh_vuc;
+  ['trichYeu', 'noiDung', 'linhVuc'].forEach(k => (row.flags[k] = 'ai'));
+  if (!row.f.hinhThuc && d.hinh_thuc_thong_qua && d.hinh_thuc_thong_qua !== 'Không rõ') { row.f.hinhThuc = d.hinh_thuc_thong_qua; row.flags.hinhThuc = 'ai'; }
+}
+
+/* ================= GIAO DIỆN ================= */
+function render() {
+  $('thead').innerHTML = '<th style="width:30px"><input type="checkbox" id="selAll"></th><th style="min-width:190px">File</th>' +
+    FIELDS.map(([col, , label, type]) => `<th style="min-width:${type === 'area' ? 260 : type === 'date' ? 140 : 160}px">${col}. ${esc(label)}</th>`).join('');
+  $('selAll').onchange = e => { S.rows.forEach(r => (r.sel = e.target.checked)); render(); };
+  const tb = $('tbody');
+  if (!S.rows.length) { tb.innerHTML = '<tr><td class="mut" style="padding:20px" colspan="15">Chưa có văn bản nào.</td></tr>'; updateButtons(); return; }
+  tb.innerHTML = S.rows.map(row => {
+    const st = row.status === 'reading' ? '<span class="badge">Đang đọc…</span>' :
+               row.status === 'ai' ? '<span class="badge">AI đang xử lý…</span>' :
+               row.err ? `<span class="badge err" title="${esc(row.err)}">Lỗi: ${esc(cut(row.err, 60))}</span>` : '';
+    const cells = FIELDS.map(([, key, , type]) => {
+      const v = row.f[key] || '', cls = row.flags[key] || '';
+      const attr = `data-id="${row.id}" data-k="${key}"`;
+      let inner;
+      if (type === 'select') inner = `<select ${attr}><option value=""></option>${LISTS[key].map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}${v && !LISTS[key].includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`;
+      else if (type === 'date') inner = `<input type="date" ${attr} value="${esc(v)}">`;
+      else if (type === 'area') inner = `<textarea ${attr} rows="${Math.min(8, Math.max(3, v.split('\n').length + 1))}">${esc(v)}</textarea>`;
+      else inner = `<input type="text" ${attr} value="${esc(v)}">`;
+      return `<td class="${cls}">${inner}</td>`;
+    }).join('');
+    return `<tr class="${row.dup ? 'dup' : ''}"><td><input type="checkbox" data-sel="${row.id}"${row.sel ? ' checked' : ''}></td>
+      <td><div class="fname">${esc(row.fileName || '(dòng nhập tay)')}</div>${row.dup ? '<span class="badge dup">Trùng số</span> ' : ''}${st}
+      ${row.text ? `<div><button data-view="${row.id}" style="margin-top:4px;padding:2px 8px">Xem văn bản</button></div>` : ''}</td>${cells}</tr>`;
+  }).join('');
+  updateButtons();
+}
+function updateButtons() {
+  const sel = S.rows.filter(r => r.sel).length;
+  $('btnAI').disabled = !sel; $('btnDel').disabled = !sel;
+  $('btnAI').textContent = `Nhờ AI cho dòng đã chọn${sel ? ` (${sel})` : ''}`;
+  $('btnExport').disabled = !S.rows.length || !S.xlsx;
+}
+const findRow = id => S.rows.find(r => r.id === +id);
+$('tbody').addEventListener('input', e => {
+  const t = e.target; if (!t.dataset.k) return;
+  const row = findRow(t.dataset.id); row.f[t.dataset.k] = t.value;
+  delete row.flags[t.dataset.k]; t.parentElement.className = '';
+  if (t.dataset.k === 'so') { linkAll(); render(); }
+});
+$('tbody').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.sel) { findRow(t.dataset.sel).sel = t.checked; updateButtons(); }
+});
+$('tbody').addEventListener('click', e => {
+  const id = e.target.dataset.view; if (!id) return;
+  const row = findRow(id);
+  $('sideTitle').textContent = row.fileName;
+  const body = $('sideBody'); body.innerHTML = '';
+  if (row.pdfUrl) { const f = document.createElement('iframe'); f.src = row.pdfUrl; body.appendChild(f); }
+  else { const p = document.createElement('pre'); p.textContent = row.text; body.appendChild(p); }
+  $('side').classList.add('open');
+});
+$('sideClose').onclick = () => $('side').classList.remove('open');
+
+async function addFiles(files) {
+  const list = [...files].filter(f => /\.(docx?|pdf)$/i.test(f.name));
+  if (!list.length) return;
+  const newRows = list.map(file => ({ id: ++S.seq, file, fileName: file.name, f: {}, flags: {}, status: 'reading' }));
+  S.rows.push(...newRows); render();
+  let i = 0;
+  for (const row of newRows) {
+    i++; log(`Đang đọc ${i}/${newRows.length}: ${row.fileName}`);
+    try {
+      const buf = await row.file.arrayBuffer();
+      let raw;
+      if (/\.docx$/i.test(row.fileName)) raw = await readDocx(buf);
+      else if (/\.doc$/i.test(row.fileName)) {
+        const sig = new Uint8Array(buf, 0, 4);
+        raw = (sig[0] === 0x50 && sig[1] === 0x4B) ? await readDocx(buf) : readDoc(buf);
+      } else { raw = await readPdf(buf, m => log(`${row.fileName}: ${m}`)); row.pdfUrl = URL.createObjectURL(row.file); }
+      const x = extract(row.fileName, raw);
+      Object.assign(row, { f: x.f, flags: x.flags, refs: x.refs, amends: x.amends, text: x.full, vi: x.vi });
+      if (x.vi.replace(/\s/g, '').length < 100) row.err = 'Đọc được rất ít chữ – hãy kiểm tra file.';
+    } catch (e) {
+      row.err = (e && e.message) || String(e);
+      if (/\.doc$/i.test(row.fileName)) row.err += ' – hãy mở bằng Word và lưu lại dạng .docx.';
+    }
+    row.status = '';
+    delete row.file;
+  }
+  linkAll(); render();
+  const errs = newRows.filter(r => r.err).length;
+  log(`Đã đọc xong ${newRows.length} file${errs ? `, ${errs} file có lỗi/cảnh báo` : ''}. Hãy kiểm tra các ô tô vàng.`);
+}
+
+$('drop').onclick = () => $('docInput').click();
+$('docInput').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+['dragover', 'dragenter'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+$('drop').addEventListener('drop', e => addFiles(e.dataTransfer.files));
+$('xlsxInput').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { await loadExcel(f); } catch (err) { S.xlsx = null; $('xlsxInfo').textContent = 'Không đọc được file Excel: ' + err.message; updateButtons(); }
+};
+$('btnAdd').onclick = () => { S.rows.push({ id: ++S.seq, fileName: '', f: { tinhTrang: pickList('tinhTrang', 'Còn hiệu lực') }, flags: {} }); render(); };
+$('btnDel').onclick = () => { S.rows = S.rows.filter(r => !r.sel); linkAll(); render(); };
+$('btnAI').onclick = async () => {
+  const sel = S.rows.filter(r => r.sel && r.vi);
+  if (!sel.length) { alert('Các dòng đã chọn không có văn bản để gửi.'); return; }
+  $('btnAI').disabled = true;
+  let ok = 0;
+  for (const row of sel) {
+    row.status = 'ai'; render();
+    try { await aiFill(row); row.err = ''; ok++; }
+    catch (e) { row.err = e.message || String(e); }
+    row.status = ''; render();
+    if (row.err && /API key|Chưa nhập/.test(row.err)) break;
+  }
+  log(`AI đã xử lý ${ok}/${sel.length} dòng. Ô màu xanh là nội dung AI vừa điền – hãy đọc lại.`);
+  updateButtons();
+};
+$('btnExport').onclick = async () => {
+  try {
+    const res = await buildWorkbookBlob();
+    const d = new Date();
+    const name = S.xlsx.name.replace(/\.xlsx$/i, '').replace(/\s*\(cap nhat [^)]*\)$/, '') + ` (cap nhat ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}).xlsx`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(res.blob); a.download = name; a.click();
+    log(`Đã xuất ${res.count} dòng mới${res.skipped ? `, bỏ qua ${res.skipped} dòng trùng/trống` : ''}${res.updated ? `, cập nhật ${res.updated} dòng cũ` : ''}. Sau khi kiểm tra file, hãy chọn lại file mới này ở Bước 1 cho lần nhập sau.`);
+  } catch (e) { alert('Không xuất được file: ' + e.message); }
+};
+// API key
+const saved = localStorage.getItem('hdqt_api_key');
+if (saved) { $('apiKey').value = saved; $('rememberKey').checked = true; }
+const saveKey = () => { if ($('rememberKey').checked) localStorage.setItem('hdqt_api_key', $('apiKey').value.trim()); else localStorage.removeItem('hdqt_api_key'); };
+$('rememberKey').onchange = saveKey; $('apiKey').onchange = saveKey;
+const savedModel = localStorage.getItem('hdqt_model'); if (savedModel) $('model').value = savedModel;
+$('model').onchange = () => localStorage.setItem('hdqt_model', $('model').value);
+window.addEventListener('beforeunload', e => { if (S.rows.length) { e.preventDefault(); e.returnValue = ''; } });
+// Dùng cho kiểm thử
+window.HDQT = { S, addFiles, loadExcel, buildWorkbookBlob, extract };
+render();
+</script>
+</body>
+</html>
